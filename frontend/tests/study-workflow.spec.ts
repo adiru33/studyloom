@@ -25,8 +25,8 @@ test('admin assigns a processed document and a student chats, cites and saves it
   await page.getByRole('button', { name: 'New subject' }).click()
   await page.getByLabel('Name', { exact: true }).fill(course)
   await page.getByLabel('Description').fill('Study forces, motion and Newton’s laws.')
-  await page.getByRole('button', { name: 'Create subject', exact: true }).click()
-  await expect(page.getByRole('button', { name: new RegExp(course) })).toBeVisible()
+  await page.getByRole('dialog', { name: 'New subject' }).getByRole('button', { name: 'Create subject', exact: true }).click()
+  await expect(page.getByRole('button', { name: new RegExp(`^${course} `) })).toBeVisible()
 
   await page.getByRole('link', { name: 'Document library' }).click()
   await page.getByRole('button', { name: 'Upload documents' }).click()
