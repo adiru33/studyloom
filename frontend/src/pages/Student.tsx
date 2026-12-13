@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowUpRight, BookOpen, Bookmark, ChevronRight, Clock3, Download, FileText,
-  LibraryBig, ListChecks, MessagesSquare, Sparkles, Trash2,
+  LibraryBig, ListChecks, MessagesSquare, Sparkles, Trash2, Upload,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
@@ -52,7 +52,7 @@ export function StudentHome() {
         <PanelTitle title="My subjects" action={<Link className="text-link" to="/subjects">View subjects <ChevronRight size={16} /></Link>} />
         <ErrorLine error={catalog.error} />
         {catalog.isPending ? <Loading /> : catalog.data?.length ?
-          <div className="subject-grid">{catalog.data.slice(0, 4).map(subject => <SubjectCard key={subject.id} subject={subject} />)}</div> :
+          <div className="subject-grid">{catalog.data.slice(0, 6).map(subject => <SubjectCard key={subject.id} subject={subject} />)}</div> :
           !catalog.isError && <Empty title="No subjects assigned yet" description="Your subjects and materials will appear here after an administrator assigns them." icon={<LibraryBig size={23} />} />}
       </section>
       <aside className="dashboard-side">
@@ -121,11 +121,11 @@ export function SubjectDetail() {
             onClick={() => setSelected({ chapter: item.id, topic: topic.id })}>{topic.name}</button>)}
         </div>)}
       </section>
-      <section><PanelTitle title="Study materials" />
+      <section><PanelTitle title="Study materials" action={<Link className="text-link" to={`/community?subject=${subject.id}`}><Upload size={16} /> Class notes</Link>} />
         <ErrorLine error={error ?? docs.error} />
         {docs.isPending ? <Loading /> : materials.length ? <div className="panel files-list">
           {materials.map(file => <div className="file-row" key={file.id}>
-            <FileIcon kind={file.file_type} /><span><strong>{file.title}</strong><small>{file.file_type.toUpperCase()}{file.details.pages ? ` · ${file.details.pages} pages` : file.details.slides ? ` · ${file.details.slides} slides` : ''}</small></span>
+            <FileIcon kind={file.file_type} /><span><strong>{file.title}</strong><small>{file.student_note ? 'Student note · ' : ''}{file.file_type.toUpperCase()}{file.details.pages ? ` · ${file.details.pages} pages` : file.details.slides ? ` · ${file.details.slides} slides` : ''}</small></span>
             <Button variant="ghost" aria-label={`Download ${file.title}`} title="Download original" onClick={() => {
               setError(null); void download(file.id, file.filename).catch(setError)
             }}><Download size={18} /></Button>

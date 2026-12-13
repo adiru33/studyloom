@@ -1,17 +1,19 @@
 import {
-  BookOpen, Bookmark, ChartNoAxesCombined, ChevronRight, FileStack, GraduationCap,
-  House, LogOut, Menu, MessagesSquare, Sparkles, X,
+  Bell, BookOpen, Bookmark, ChartNoAxesCombined, ChevronRight, FileStack, GraduationCap,
+  House, LogOut, Menu, MessagesSquare, NotebookPen, Sparkles, X,
 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../auth'
+import { useNoteInbox } from '../community'
 import { ErrorLine } from './ui'
 
 const studentNav = [
   { path: '/', title: 'Overview', icon: House },
   { path: '/subjects', title: 'My subjects', icon: BookOpen },
   { path: '/assistant', title: 'AI tutor', icon: Sparkles },
+  { path: '/community', title: 'Class notes', icon: NotebookPen },
   { path: '/history', title: 'Study history', icon: MessagesSquare },
   { path: '/notes', title: 'Saved notes', icon: Bookmark },
 ]
@@ -28,6 +30,8 @@ export function Brand() {
 
 export function Layout() {
   const { user, signOut } = useAuth()
+  const inbox = useNoteInbox(user?.role === 'student')
+  const unread = inbox.data?.unread ?? 0
   const { pathname } = useLocation()
   const navigate = useNavigate()
   const [menu, setMenu] = useState(false)
@@ -65,7 +69,11 @@ export function Layout() {
     <div className="app-body">
       <header className="topbar">
         <button type="button" className="icon-button nav-toggle" aria-label="Open menu" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={22} /></button>
-        <div className="breadcrumbs"><Link to="/">Workspace</Link><ChevronRight size={15} /><span>{section?.title ?? 'Page'}</span></div>
+        <div className="breadcrumbs"><Link to="/">Workspace</Link><ChevronRight size={15} /><span>{section?.title ?? (pathname === '/notifications' ? 'Notifications' : 'Page')}</span></div>
+        {user.role === 'student' && <Link className="icon-button notification-bell" to="/notifications"
+          aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'} title="Notifications">
+          <Bell size={19} />{unread > 0 && <span aria-hidden>{unread > 99 ? '99+' : unread}</span>}
+        </Link>}
         <span className="topbar-avatar avatar" title={user.name} aria-label={user.name}>{initials}</span>
       </header>
       <main id="main" className="main-content" tabIndex={-1}><Outlet /></main>

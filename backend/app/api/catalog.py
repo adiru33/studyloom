@@ -12,10 +12,18 @@ from app.repositories import (
     catalog_view,
     document_view,
     for_student,
+    managed_documents,
 )
 from app.schemas import ID, DocumentEdit
 from app.security import Admin, Current, Db, Student
-from app.services.files import cleanup, queue_revision, save_document, save_original, storage_path
+from app.services.files import (
+    delete_document,
+    queue_revision,
+    save_document,
+    save_original,
+    storage_path,
+    upload_scope,
+)
 
 router = APIRouter(tags=["materials"])
 
@@ -69,8 +77,15 @@ def source(document_id: ID, chunk_id: ID, db: Db, user: Current):
 
 def lock_document(db: Db, document_id: ID) -> Document:
     document = db.get(Document, document_id, with_for_update=True)
-    if document is None:
+    if document is None or (document.owner_id and not document.shared):
         raise HTTPException(404, "This material is unavailable.")
+    return document
+
+
+def lock_curriculum_document(db: Db, document_id: ID) -> Document:
+    document = lock_document(db, document_id)
+    if document.owner_id:
+        raise HTTPException(409, "Only the author can edit a student upload.")
     return document
 
 
@@ -83,6 +98,7 @@ def documents(
 ):
     query = (
         select(Document)
+        .where(managed_documents())
         .order_by(Document.created_at.desc(), Document.id)
         .offset(offset)
         .limit(limit)
@@ -106,20 +122,14 @@ def upload(
     title: Annotated[str, Form(max_length=180)] = "",
 ):
     filename = file.filename or ""
-    inferred = filename.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0][:180]
-    scope = DocumentEdit(
-        subject_id=subject_id,
-        chapter_id=chapter_id,
-        topic_id=topic_id,
-        title=title.strip() or inferred.strip() or "Study material",
-    )
+    scope = upload_scope(subject_id, chapter_id, topic_id, title, filename)
     original = save_original(file.file, filename)
     return document_view(save_document(db, scope, original), admin=True)
 
 
 @router.put("/admin/documents/{document_id}/content")
 def replace(document_id: ID, db: Db, _: Admin, file: Annotated[UploadFile, File()]):
-    document = lock_document(db, document_id)
+    document = lock_curriculum_document(db, document_id)
     scope = DocumentEdit.model_validate(document, from_attributes=True)
     original = save_original(file.file, file.filename or "")
     return document_view(save_document(db, scope, original, document), admin=True)
@@ -133,7 +143,7 @@ def organize(document_id: ID, data: DocumentEdit, db: Db, _: Admin):
     from app.repositories import validate_scope
     from app.services.catalog import save_changes
 
-    document = lock_document(db, document_id)
+    document = lock_curriculum_document(db, document_id)
     validate_scope(db, data)
     moved_subject = document.subject_id != data.subject_id
     for key, value in data.model_dump().items():
@@ -146,7 +156,7 @@ def organize(document_id: ID, data: DocumentEdit, db: Db, _: Admin):
 
 @router.post("/admin/documents/{document_id}/reprocess")
 def reprocess(document_id: ID, db: Db, _: Admin):
-    doc = lock_document(db, document_id)
+    doc = lock_curriculum_document(db, document_id)
     queue_revision(db, doc)
     db.commit()
     return document_view(doc, admin=True)
@@ -173,8 +183,4 @@ def jobs(document_id: ID, db: Db, _: Admin):
 
 @router.delete("/admin/documents/{document_id}", status_code=204)
 def remove(document_id: ID, db: Db, _: Admin):
-    doc = lock_document(db, document_id)
-    key = doc.storage_key
-    db.delete(doc)
-    db.commit()
-    cleanup(key)
+    delete_document(db, lock_document(db, document_id))

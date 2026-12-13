@@ -3,7 +3,7 @@
 Studyloom gives students a course workspace and an AI tutor grounded in materials assigned by an administrator. The tutor links each supported answer to its source passage and explains when the uploaded materials are insufficient.
 
 - **Educators** organize subjects, chapters, and topics, upload or replace PDF, DOCX, PPTX, and UTF-8 TXT files, monitor ingestion, assign student access, and view usage.
-- **Students** browse assigned files, ask questions with six learning modes, read page or section citations, take quizzes, resume conversations, and save explanations.
+- **Students** browse assigned files, use Quick answer and six language-model learning modes, read page or section citations, take quizzes, resume conversations, save explanations, and share original notes with classmates.
 - **Operators** can run the entire stack with Docker Compose and local AI. PostgreSQL, Redis, original files, and model weights use persistent volumes.
 
 ## Start locally
@@ -29,6 +29,14 @@ Open [Studyloom](http://localhost:8080). First-time model pulls can take several
 2. Upload one or more documents to that subject in **Document library**. Wait for **Ready**.
 3. Create a student account using a separate browser session or after signing out. In the administrator session, open **Students → Assignments** and grant either the entire subject or a selection of files.
 4. Sign in as the student. Open **AI tutor**, choose the subject, and ask something that appears in the uploaded document. Open a citation to review the source.
+
+## Class notes and Quick answer
+
+Students can upload PDF, DOCX, PPTX, and TXT notes to an assigned subject from **Class notes**. A private note becomes available to its author’s tutor as soon as it reaches **Ready**. Sharing makes a ready note available to classmates currently assigned to the subject and creates one in-app notification per eligible classmate. Authors can make an upload private again. The permission change applies to the library, tutor, and previous citations. Administrators can remove shared files through **Document library**.
+
+`STUDENT_UPLOAD_MB` caps the size of a student file, subject to the global `MAX_UPLOAD_MB`. `STUDENT_NOTE_LIMIT` caps uploads per student. The notifications bell refreshes while a student is signed in.
+
+**Quick answer** is the default browser mode. It searches ready course materials and student notes by subject, chapter, and topic and returns directly quoted passages with citations. PostgreSQL full-text search avoids a chat-model call. Use **Explain**, **Solve a problem**, or the other learning modes for generated responses. These modes can take longer on CPU-only hosts.
 
 ## AI provider configuration
 
@@ -62,6 +70,8 @@ HTTPS_BIND=0.0.0.0:443
 Caddy serves the browser application and API under one origin and manages HTTPS for the hostname. Database, Redis, and Ollama ports stay inside the Compose network. Leave registration open while onboarding students, or set `REGISTRATION_OPEN=false` after onboarding. Remove `ADMIN_PASSWORD` from `.env` after bootstrap and recreate the backend containers to clear it from their environment.
 
 Back up PostgreSQL and the originals volume together. Test restoration before a rollout. Keep the API, worker, and scheduler on the same shared originals volume. Run one scheduler. Additional workers can use the same broker and database. Do not remove volumes during routine updates. The [architecture notes](ARCHITECTURE.md) describe job recovery, source validation, and the limits of this deployment.
+
+For an upgrade from before student sharing, back up the database and originals and stop the old web, API, worker, and scheduler processes before applying the migration. Run the new services together after the migration. The older API cannot enforce the new note permissions. Once students have uploaded notes, use a compatible database backup if a rollback to the older application is required.
 
 ## Development and tests
 

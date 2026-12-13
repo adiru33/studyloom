@@ -30,7 +30,9 @@ def change_assignment(db: Session, student_id: str, subject_id: str, data: Assig
     require_record(db, Subject, subject_id)
     assignment = db.get(Assignment, (student_id, subject_id))
     docs = set(data.document_ids) if data else set()
-    subject_docs = select(Document.id).where(Document.subject_id == subject_id)
+    subject_docs = select(Document.id).where(
+        Document.subject_id == subject_id, Document.owner_id.is_(None)
+    )
     if data and (data.all_materials and docs):
         raise HTTPException(422, "Select all materials or choose individual files.")
     if docs and set(db.scalars(subject_docs.where(Document.id.in_(docs)))) != docs:

@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.api import admin, auth, catalog, learning
+from app.api import admin, auth, catalog, community, learning
 from app.config import settings
 from app.db import engine
 
@@ -54,7 +54,7 @@ app = FastAPI(
     redoc_url=None,
     openapi_url="/api/openapi.json" if cfg.app_env != "production" else None,
 )
-for router in (auth.router, admin.router, catalog.router, learning.router):
+for router in (auth.router, admin.router, catalog.router, community.router, learning.router):
     app.include_router(router, prefix="/api")
 
 

@@ -24,7 +24,20 @@ export type Material = Scope & {
   details: { pages?: number; slides?: number; chunks?: number }
   error?: string | null
   created_at: string
+  student_note?: boolean
+  shared?: boolean
+  contributor?: string | null
 }
+export type NoteActivity = {
+  id: string
+  title: string
+  subject_id: string
+  subject_name: string
+  author_name: string
+  created_at: string
+  read: boolean
+}
+export type NoteInbox = { unread: number; items: NoteActivity[] }
 export type Job = Pick<Material, 'version' | 'created_at' | 'error'> & {
   id: string
   attempts: number
@@ -41,7 +54,7 @@ export type Assignment = {
   document_ids: string[]
 }
 export type Thread = Scope & { id: string; title: string; updated_at: string }
-export type Mode = 'explain' | 'detailed' | 'solve' | 'notes' | 'practice' | 'quiz'
+export type Mode = 'source' | 'explain' | 'detailed' | 'solve' | 'notes' | 'practice' | 'quiz'
 export type Citation = {
   position: number
   chunk_id: string | null

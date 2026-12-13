@@ -57,8 +57,12 @@ def event(kind: str, data: dict) -> str:
 
 
 def stream(db: Db, student: Student, thread_id: ID, data: TurnInput | None):
-    limit("chat", student.id, settings().chat_requests_per_minute)
     turn = prepare(db, student.id, thread_id, data)
+    rate = settings().chat_requests_per_minute
+    if turn.mode == "source":
+        limit("source_lookup", student.id, min(120, max(30, 3 * rate)))
+    else:
+        limit("chat", student.id, rate)
     db.rollback()
 
     def events() -> Iterator[str]:

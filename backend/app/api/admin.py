@@ -11,7 +11,7 @@ from app.models import (
     Topic,
     User,
 )
-from app.repositories import document_view, require_record, shape
+from app.repositories import document_view, managed_documents, require_record, shape
 from app.schemas import ID, ActiveInput, AssignmentInput, NameInput, SubjectInput
 from app.security import Admin, Db, user_view
 from app.services.catalog import change_assignment, save_changes, set_student_active, student_record
@@ -21,7 +21,13 @@ router = APIRouter(prefix="/admin", tags=["administration"])
 
 @router.get("/overview")
 def overview(db: Db, _: Admin):
-    states = dict(db.execute(select(Document.status, func.count()).group_by(Document.status)).all())
+    states = dict(
+        db.execute(
+            select(Document.status, func.count())
+            .where(managed_documents())
+            .group_by(Document.status)
+        ).all()
+    )
     modes = dict(
         db.execute(
             select(Message.mode, func.count())
@@ -169,5 +175,9 @@ def unassign(student_id: ID, subject_id: ID, db: Db, _: Admin):
 @router.get("/subjects/{subject_id}/documents")
 def subject_documents(subject_id: ID, db: Db, _: Admin):
     require_record(db, Subject, subject_id)
-    query = select(Document).where(Document.subject_id == subject_id).order_by(Document.title)
+    query = (
+        select(Document)
+        .where(Document.subject_id == subject_id, Document.owner_id.is_(None))
+        .order_by(Document.title)
+    )
     return [document_view(doc, admin=True) for doc in db.scalars(query)]

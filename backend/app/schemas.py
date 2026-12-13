@@ -5,7 +5,7 @@ from pydantic import BaseModel, EmailStr, Field, StringConstraints
 ID = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{32}$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Question = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1500)]
-Mode = Literal["explain", "detailed", "solve", "notes", "practice", "quiz"]
+Mode = Literal["source", "explain", "detailed", "solve", "notes", "practice", "quiz"]
 Color = Literal["indigo", "mint", "peach", "sky", "rose"]
 
 
@@ -37,6 +37,10 @@ class Scope(BaseModel):
 
 class DocumentEdit(Scope):
     title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=180)]
+
+
+class NoteVisibility(BaseModel):
+    shared: bool
 
 
 class AssignmentInput(BaseModel):

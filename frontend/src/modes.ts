@@ -1,6 +1,7 @@
-import { FileQuestion, ListChecks, NotebookPen, ScrollText, Sparkles, Sigma } from 'lucide-react'
+import { FileQuestion, ListChecks, NotebookPen, Search, ScrollText, Sparkles, Sigma } from 'lucide-react'
 
 export const modes = [
+  { id: 'source', title: 'Quick answer', icon: Search, prompt: 'Find the answer in my study materials' },
   { id: 'explain', title: 'Explain', icon: Sparkles, prompt: 'Explain a concept from my materials' },
   { id: 'detailed', title: 'Go deeper', icon: ScrollText, prompt: 'Give me a detailed explanation of a concept' },
   { id: 'solve', title: 'Solve a problem', icon: Sigma, prompt: 'Help me solve a problem step by step' },

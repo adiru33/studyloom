@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.db import sessions
 from app.models import Chunk, Document, LoginSession, ProcessingJob, now, uid
+from app.services.community import notify_classmates
 from app.services.extraction import InvalidDocument, Unit, extract
 from app.services.files import storage_path
 from app.services.providers import ProviderUnavailable, embeddings
@@ -147,6 +148,7 @@ def process_job(job_id: str):
                 doc.details = {**meta, "chunks": len(chunks)}
                 doc.status = job.status = "ready"
                 job.lease = job.error = doc.error = None
+                notify_classmates(db, doc)
                 db.commit()
                 log.info("document_ready", extra={"document_id": doc.id})
     except Exception as exc:

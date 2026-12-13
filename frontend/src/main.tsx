@@ -9,6 +9,7 @@ import { Layout } from './components/Layout'
 import { Empty, Loading } from './components/ui'
 import { AdminHome, Curriculum } from './pages/Admin'
 import { Documents } from './pages/Documents'
+import { Community, NoteNotifications } from './pages/Community'
 import { Login } from './pages/Login'
 import { History, StudentHome, SubjectDetail, Subjects } from './pages/Student'
 import { Students } from './pages/Students'
@@ -43,6 +44,8 @@ function App() {
         <Route path="subjects/:subjectId" element={<SubjectDetail />} />
         <Route path="assistant/:threadId?" element={<Suspense fallback={<Loading />}><Assistant /></Suspense>} />
         <Route path="history" element={<History />} />
+        <Route path="community" element={<Community />} />
+        <Route path="notifications" element={<NoteNotifications />} />
         <Route path="notes" element={<Suspense fallback={<Loading />}><Notes /></Suspense>} />
       </>}
       <Route path="*" element={<Empty title="Page unavailable" actions={<Link className="button button-primary" to="/">Go to overview</Link>} />} />

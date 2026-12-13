@@ -57,10 +57,10 @@ export function Select({ label, children, value, onChange, required, disabled }:
   required?: boolean; disabled?: boolean
 }) {
   const id = useId()
-  return <label className="field" htmlFor={id}>{label}<span className="select-wrap">
+  return <div className="field"><label htmlFor={id}>{label}</label><span className="select-wrap">
     <select id={id} value={value} onChange={e => onChange(e.target.value)} required={required} disabled={disabled}>{children}</select>
     <ChevronDown aria-hidden size={16} />
-  </span></label>
+  </span></div>
 }
 
 export function ScopeFields({ catalog, value, onChange, disableSubject }: {

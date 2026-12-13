@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     refresh_days: int = Field(14, ge=1, le=60)
     storage_dir: Path = Path("./data")
     max_upload_mb: int = Field(25, ge=1, le=100)
+    student_upload_mb: int = Field(10, ge=1, le=100)
+    student_note_limit: int = Field(60, ge=1, le=1000)
     max_document_units: int = Field(1000, ge=1, le=3000)
     max_document_chars: int = Field(1_500_000, ge=1000, le=5_000_000)
     chunk_size: int = Field(900, ge=200, le=2200)

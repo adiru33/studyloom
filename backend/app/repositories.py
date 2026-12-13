@@ -1,6 +1,6 @@
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from app.models import Assignment, Chapter, Document, MaterialAssignment, Subject, Topic, User
 from app.schemas import Scope
@@ -26,6 +26,25 @@ def validate_scope(db: Session, scope: Scope):
     return subject
 
 
+def author_can_share():
+    author_assignment = aliased(Assignment)
+    return (
+        select(User.id)
+        .join(author_assignment, author_assignment.student_id == User.id)
+        .where(
+            User.id == Document.owner_id,
+            User.active.is_(True),
+            author_assignment.subject_id == Document.subject_id,
+        )
+        .correlate(Document)
+        .exists()
+    )
+
+
+def managed_documents():
+    return or_(Document.owner_id.is_(None), Document.shared.is_(True))
+
+
 def for_student(student_id: str):
     return (
         select(Document)
@@ -45,7 +64,17 @@ def for_student(student_id: str):
         )
         .where(
             Document.status == "ready",
-            or_(Assignment.all_materials.is_(True), MaterialAssignment.document_id.is_not(None)),
+            or_(
+                and_(
+                    Document.owner_id.is_(None),
+                    or_(
+                        Assignment.all_materials.is_(True),
+                        MaterialAssignment.document_id.is_not(None),
+                    ),
+                ),
+                Document.owner_id == student_id,
+                and_(Document.shared.is_(True), author_can_share()),
+            ),
         )
     )
 
@@ -57,7 +86,12 @@ def assigned_subject(db: Session, student_id: str, subject_id: str):
 
 def available_document(db: Session, user: User, document_id: str) -> Document:
     if user.role == "admin":
-        return require_record(db, Document, document_id)
+        document = db.scalar(
+            select(Document).where(Document.id == document_id, managed_documents())
+        )
+        if document is not None:
+            return document
+        raise HTTPException(404, "This material is unavailable.")
     document = db.scalar(for_student(user.id).where(Document.id == document_id))
     if document is None:
         raise HTTPException(404, "This material is unavailable.")
@@ -68,7 +102,7 @@ def shape(record, *fields: str) -> dict:
     return {name: getattr(record, name) for name in fields}
 
 
-def document_view(record: Document, admin: bool = False):
+def document_view(record: Document, admin: bool = False, contributor: str | None = None):
     output = shape(
         record,
         "id",
@@ -83,6 +117,8 @@ def document_view(record: Document, admin: bool = False):
         "details",
         "version",
     )
+    if record.owner_id:
+        output.update(student_note=True, shared=record.shared, contributor=contributor)
     if admin:
         output["error"] = record.error
     return output
@@ -90,7 +126,7 @@ def document_view(record: Document, admin: bool = False):
 
 def catalog_view(db: Session, student_id: str | None = None):
     subjects = select(Subject).order_by(Subject.name)
-    documents = select(Document)
+    documents = select(Document).where(managed_documents())
     if student_id:
         subjects = subjects.join(Assignment).where(Assignment.student_id == student_id)
         documents = for_student(student_id)
@@ -111,9 +147,13 @@ def catalog_view(db: Session, student_id: str | None = None):
                 "topics": topic_map.get(chapter.id, []),
             }
         )
-    counts: dict[str, int] = {}
-    for subject_id in db.scalars(documents.with_only_columns(Document.subject_id)):
-        counts[subject_id] = counts.get(subject_id, 0) + 1
+    counts = dict(
+        db.execute(
+            documents.with_only_columns(Document.subject_id, func.count()).group_by(
+                Document.subject_id
+            )
+        ).all()
+    )
     return [
         {
             **shape(subject, "id", "name", "description", "color"),

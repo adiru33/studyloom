@@ -10,6 +10,7 @@ from app.models import Citation, Conversation, Document, Message, SavedNote, Use
 from app.repositories import assigned_subject, for_student, shape, validate_scope
 from app.schemas import Scope, TurnInput
 from app.services.rag import Answer, generate, retrieve, scope_query
+from app.services.source_search import source_answer
 
 
 def conversation_view(thread: Conversation):
@@ -193,6 +194,8 @@ def prepare(db: Session, student_id: str, thread_id: str, data: TurnInput | None
 def answer_turn(turn: Turn):
     query = turn.question
     with sessions()() as db:
+        if turn.mode == "source":
+            return source_answer(db, turn.student_id, turn.scope, query, turn.prior)
         hits = retrieve(db, turn.student_id, turn.scope, query)
         if turn.prior and (not hits or len(query.split()) <= 7):
             contextual = retrieve(db, turn.student_id, turn.scope, f"{turn.prior}\n{query}")

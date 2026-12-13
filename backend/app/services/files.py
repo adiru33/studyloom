@@ -40,7 +40,23 @@ def cleanup(key: str):
         log.warning("storage_cleanup_failed", extra={"storage_key": key})
 
 
-def save_original(file: BinaryIO, filename: str) -> StoredFile:
+def upload_scope(
+    subject_id: str,
+    chapter_id: str | None,
+    topic_id: str | None,
+    title: str,
+    filename: str,
+) -> DocumentEdit:
+    inferred = filename.replace("\\", "/").rsplit("/", 1)[-1].rsplit(".", 1)[0][:180]
+    return DocumentEdit(
+        subject_id=subject_id,
+        chapter_id=chapter_id,
+        topic_id=topic_id,
+        title=title.strip() or inferred.strip() or "Study material",
+    )
+
+
+def save_original(file: BinaryIO, filename: str, *, max_mb: int | None = None) -> StoredFile:
     name = filename.replace("\\", "/").split("/")[-1].strip()
     kind = Path(name).suffix.lower().lstrip(".")
     if kind not in FILE_TYPES:
@@ -50,7 +66,8 @@ def save_original(file: BinaryIO, filename: str) -> StoredFile:
     key = uid()
     path = storage_path(key)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    maximum = settings().max_upload_mb * 1024 * 1024
+    limit_mb = settings().max_upload_mb if max_mb is None else max_mb
+    maximum = limit_mb * 1024 * 1024
     checksum = hashlib.sha256()
     size = 0
     success = False
@@ -59,9 +76,7 @@ def save_original(file: BinaryIO, filename: str) -> StoredFile:
             while block := file.read(1024 * 1024):
                 size += len(block)
                 if size > maximum:
-                    raise HTTPException(
-                        413, f"Each file must be at most {settings().max_upload_mb} MB."
-                    )
+                    raise HTTPException(413, f"Each file must be at most {limit_mb} MB.")
                 checksum.update(block)
                 target.write(block)
         if not size:
@@ -98,7 +113,13 @@ def queue_revision(db: Session, doc: Document):
 
 
 def save_document(
-    db: Session, scope: DocumentEdit, file: StoredFile, document: Document | None = None
+    db: Session,
+    scope: DocumentEdit,
+    file: StoredFile,
+    document: Document | None = None,
+    *,
+    owner_id: str | None = None,
+    shared: bool = False,
 ):
     previous_key = document.storage_key if document else None
     try:
@@ -110,6 +131,8 @@ def save_document(
                 filename=file.filename,
                 file_type=file.file_type,
                 checksum=file.checksum,
+                owner_id=owner_id,
+                shared=shared,
             )
             db.add(document)
             db.flush()
@@ -123,11 +146,24 @@ def save_document(
             queue_revision(db, document)
         db.commit()
     except IntegrityError:
+        db.rollback()
         cleanup(file.key)
-        raise HTTPException(409, "This file already exists in this subject.") from None
+        message = (
+            "You already uploaded this file in this subject."
+            if owner_id
+            else "This file already exists in this subject."
+        )
+        raise HTTPException(409, message) from None
     except Exception:
         cleanup(file.key)
         raise
     if previous_key:
         cleanup(previous_key)
     return document
+
+
+def delete_document(db: Session, document: Document):
+    key = document.storage_key
+    db.delete(document)
+    db.commit()
+    cleanup(key)

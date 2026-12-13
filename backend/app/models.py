@@ -13,6 +13,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -75,13 +77,25 @@ class Topic(Record, Base):
 class Document(Record, Base):
     __tablename__ = "documents"
     __table_args__ = (
-        UniqueConstraint("subject_id", "checksum", name="uq_document_subject_hash"),
+        Index(
+            "uq_curriculum_documents_checksum",
+            "subject_id",
+            "checksum",
+            unique=True,
+            postgresql_where=text("owner_id IS NULL"),
+            sqlite_where=text("owner_id IS NULL"),
+        ),
+        Index("uq_student_documents_checksum", "subject_id", "owner_id", "checksum", unique=True),
+        Index("ix_documents_owner_created", "owner_id", "created_at"),
+        CheckConstraint("owner_id IS NOT NULL OR NOT shared", name="ck_shared_student_note"),
         Index("ix_documents_scope", "subject_id", "chapter_id", "topic_id", "status"),
         CheckConstraint("status in ('queued','processing','ready','failed')", name="ck_doc_state"),
     )
     subject_id: Mapped[str] = mapped_column(ForeignKey("subjects.id", ondelete="RESTRICT"))
     chapter_id: Mapped[str | None] = mapped_column(ForeignKey("chapters.id", ondelete="RESTRICT"))
     topic_id: Mapped[str | None] = mapped_column(ForeignKey("topics.id", ondelete="RESTRICT"))
+    owner_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    shared: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     title: Mapped[str] = mapped_column(String(180))
     filename: Mapped[str] = mapped_column(String(250))
     file_type: Mapped[str] = mapped_column(String(4))
@@ -135,7 +149,12 @@ class ProcessingJob(Record, Base):
 
 class Chunk(Record, Base):
     __tablename__ = "document_chunks"
-    __table_args__ = (UniqueConstraint("document_id", "ordinal", name="uq_chunk_document_ordinal"),)
+    __table_args__ = (
+        UniqueConstraint("document_id", "ordinal", name="uq_chunk_document_ordinal"),
+        Index(
+            "ix_chunks_full_text", text("to_tsvector('english', text)"), postgresql_using="gin"
+        ).ddl_if(dialect="postgresql"),
+    )
     document_id: Mapped[str] = mapped_column(ForeignKey("documents.id", ondelete="CASCADE"))
     ordinal: Mapped[int] = mapped_column(Integer)
     page: Mapped[int | None] = mapped_column(Integer)
@@ -143,6 +162,19 @@ class Chunk(Record, Base):
     text: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIM))
     embedding_revision: Mapped[str] = mapped_column(String(160))
+
+
+class NoteNotification(Base):
+    __tablename__ = "note_notifications"
+    __table_args__ = (Index("ix_note_notifications_inbox", "student_id", "created_at"),)
+    student_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    document_id: Mapped[str] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class Conversation(Record, Base):

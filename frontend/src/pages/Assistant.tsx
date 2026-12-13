@@ -26,7 +26,7 @@ export function Assistant() {
   const [scope, setScope] = useState<Scope>({
     subject_id: params.get('subject') ?? '', chapter_id: params.get('chapter'), topic_id: params.get('topic'),
   })
-  const [mode, setMode] = useState<Mode>(modes.find(item => item.id === params.get('mode'))?.id ?? 'explain')
+  const [mode, setMode] = useState<Mode>(modes.find(item => item.id === params.get('mode'))?.id ?? 'source')
   const [draft, setDraft] = useState('')
   const [status, setStatus] = useState('')
   const [partial, setPartial] = useState('')
@@ -79,7 +79,7 @@ export function Assistant() {
       const path = `/conversations/${id}/${regenerate ? 'regenerate' : 'turns'}`
       const result = await streamTurn(path, regenerate ? undefined : { question: text, mode },
         setStatus, delta => {
-          setStatus('Preparing the explanation…')
+          setStatus(mode === 'source' ? 'Opening matching passages…' : 'Preparing the explanation…')
           setPartial(previous => previous + delta)
         }, controller.signal)
       const next = regenerate ? [...messages.slice(0, -1), result.message]
@@ -136,7 +136,7 @@ export function Assistant() {
               <span className="empty-icon"><Sparkles size={26} /></span><h2>What would you like to study?</h2>
               <p>Start with a specific concept, problem, or chapter.</p>
               <div className="starter-prompts">
-                {modes.filter(item => ['explain', 'notes', 'quiz'].includes(item.id)).map(item => <button key={item.id}
+                {modes.filter(item => ['source', 'notes', 'quiz'].includes(item.id)).map(item => <button key={item.id}
                   onClick={() => { setMode(item.id); setDraft(item.prompt); composer.current?.focus() }}><item.icon size={16} />{item.prompt}</button>)}
               </div>
             </div>}
@@ -183,7 +183,9 @@ export function Assistant() {
         <aside className="panel mode-panel"><h2>Learning mode</h2>
           {modes.map(item => <button key={item.id} onClick={() => setMode(item.id)} aria-pressed={mode === item.id}
             disabled={busy} className={mode === item.id ? 'chosen' : ''}><item.icon size={18} />{item.title}</button>)}
-          <div className="mode-tip"><BookOpen size={18} /><p>You can narrow a new session to a chapter or topic.</p></div>
+          <div className="mode-tip"><BookOpen size={18} /><p>{mode === 'source'
+            ? 'Quick answer cites matching passages directly from your materials.'
+            : 'This mode uses the language model and can take longer.'}</p></div>
         </aside>
       </div>}
     {source && <SourceDialog citation={source} onClose={() => setSource(null)} />}

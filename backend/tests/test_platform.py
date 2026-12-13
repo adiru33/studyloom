@@ -284,3 +284,188 @@ def test_student_deactivation_revokes_active_session(workspace):
     result = client.patch(f"/api/admin/students/{sid}", headers=teacher, json={"active": False})
     assert result.status_code == 200
     assert client.get("/api/auth/me", headers=learner).status_code == 401
+
+
+def upload_study_note(client, headers, subject_id, share=False, name="Tides.txt", content=None):
+    if content is None:
+        content = (
+            b"# Spring tides\nDuring a new or full moon, the gravitational effects of the Sun and "
+            b"Moon combine. This alignment produces spring tides, which have a larger tidal range."
+        )
+    return client.post(
+        "/api/community",
+        headers=headers,
+        data={"subject_id": subject_id, "shared": str(share).lower()},
+        files={"file": (name, content)},
+    )
+
+
+def test_note_sharing_notifications_and_retraction(workspace, monkeypatch):
+    client = TestClient(workspace)
+    teacher = admin(client)
+    ada_id, ada = student(client)
+    bob_id, bob = student(client, "Bob")
+    _, outsider = student(client, "Eve")
+    physics = subject(client, teacher)
+    assign(client, teacher, ada_id, physics)
+    limited = f"/api/admin/students/{bob_id}/assignments/{physics}"
+    assert (
+        client.put(
+            limited,
+            headers=teacher,
+            json={
+                "all_materials": False,
+                "document_ids": [],
+            },
+        ).status_code
+        == 204
+    )
+    assert upload_study_note(client, outsider, physics).status_code == 404
+    upload_result = upload_study_note(client, ada, physics)
+    assert upload_result.status_code == 201
+    note = upload_result.json()
+    location = f"/api/community/{note['id']}"
+    file_path = f"/api/materials/{note['id']}/download"
+    notification = f"/api/notifications/{note['id']}/read"
+    assert note["shared"] is False and note["status"] == "queued"
+    assert client.get("/api/community", headers=ada).json()["mine"][0]["id"] == note["id"]
+    assert client.get("/api/admin/documents", headers=teacher).json() == []
+
+    process(note["id"])
+    assert client.get(file_path, headers=ada).status_code == 200
+    assert client.get(file_path, headers=teacher).status_code == 404
+    assert client.get(file_path, headers=bob).status_code == 404
+    assert client.get("/api/notifications", headers=bob).json()["unread"] == 0
+    assert (
+        client.patch(f"{location}/visibility", headers=bob, json={"shared": True}).status_code
+        == 404
+    )
+    assert client.delete(location, headers=bob).status_code == 404
+
+    def unavailable(*_args):
+        raise AssertionError("Quick answer must not invoke the embedding or chat provider")
+
+    monkeypatch.setattr("app.services.learning.retrieve", unavailable)
+    monkeypatch.setattr("app.services.learning.generate", unavailable)
+    question = "Why do spring tides have a larger tidal range?"
+    owner_conversation = thread(client, ada, physics)
+    private = ask(client, ada, owner_conversation, question, "source")["message"]
+    assert private["citations"][0]["document_id"] == note["id"]
+    peer_conversation = thread(client, bob, physics)
+    assert ask(client, bob, peer_conversation, question, "source")["message"]["insufficient"]
+
+    assert (
+        client.patch(f"{location}/visibility", headers=ada, json={"shared": True}).status_code
+        == 200
+    )
+    inbox = client.get("/api/notifications", headers=bob).json()
+    assert inbox["unread"] == 1 and inbox["items"][0]["author_name"] == "Ada"
+    assert inbox["items"][0]["id"] == note["id"]
+    assert client.get("/api/notifications", headers=ada).json()["unread"] == 0
+    assert client.get("/api/notifications", headers=outsider).json()["items"] == []
+    assert client.get(file_path, headers=outsider).status_code == 404
+    assert client.put(notification, headers=outsider).status_code == 404
+    assert client.put(notification, headers=bob).status_code == 204
+    assert client.get("/api/notifications", headers=bob).json()["unread"] == 0
+    assert client.get("/api/community", headers=bob).json()["shared"][0]["contributor"] == "Ada"
+    assert client.get(file_path, headers=bob).status_code == 200
+    assert client.get(file_path, headers=teacher).status_code == 200
+
+    peer = ask(client, bob, peer_conversation, question, "source")["message"]
+    assert not peer["insufficient"] and "tidal range" in peer["content"]
+    citation = peer["citations"][0]
+    cite_path = f"/api/materials/{note['id']}/source/{citation['chunk_id']}"
+    assert citation["quote"] in client.get(cite_path, headers=bob).json()["excerpt"]
+    unrelated = ask(client, bob, peer_conversation, "Who won the 1986 FIFA World Cup?", "source")
+    assert unrelated["message"]["insufficient"]
+    assert (
+        client.patch(f"{location}/visibility", headers=ada, json={"shared": False}).status_code
+        == 200
+    )
+    assert client.get(file_path, headers=bob).status_code == 404
+    assert client.get(cite_path, headers=bob).status_code == 404
+    assert client.get("/api/notifications", headers=bob).json()["items"] == []
+    messages = client.get(f"/api/conversations/{peer_conversation}", headers=bob).json()["messages"]
+    assert next(item for item in messages if item["id"] == peer["id"])["unavailable"]
+    assert (
+        client.patch(f"{location}/visibility", headers=ada, json={"shared": True}).status_code
+        == 200
+    )
+    assert client.get("/api/notifications", headers=bob).json()["unread"] == 0
+    assert client.delete(location, headers=ada).status_code == 204
+    assert client.get("/api/notifications", headers=bob).json()["items"] == []
+
+
+def test_queued_share_notifies_only_after_success_and_removal_hides_author(workspace):
+    client = TestClient(workspace)
+    teacher = admin(client)
+    ada_id, ada = student(client)
+    bob_id, bob = student(client, "Bob")
+    physics = subject(client, teacher)
+    ada_assignment = assign(client, teacher, ada_id, physics)
+    assign(client, teacher, bob_id, physics)
+    uploaded = upload_study_note(client, ada, physics, share=True).json()
+    assert client.get("/api/notifications", headers=bob).json()["items"] == []
+    process(uploaded["id"])
+    assert client.get("/api/notifications", headers=bob).json()["unread"] == 1
+    assert client.delete(ada_assignment, headers=teacher).status_code == 204
+    assert client.get("/api/community", headers=bob).json()["shared"] == []
+    assert client.get("/api/notifications", headers=bob).json()["items"] == []
+
+
+def test_note_duplicate_scope_retry_and_admin_assignment_guards(workspace):
+    client = TestClient(workspace)
+    teacher = admin(client)
+    ada_id, ada = student(client)
+    bob_id, bob = student(client, "Bob")
+    physics = subject(client, teacher)
+    assign(client, teacher, ada_id, physics)
+    bob_assignment = assign(client, teacher, bob_id, physics)
+    own = upload_study_note(client, ada, physics, content=SOURCE)
+    assert own.status_code == 201
+    assert upload_study_note(client, ada, physics, content=SOURCE).status_code == 409
+    assert upload_study_note(client, bob, physics, content=SOURCE).status_code == 201
+    assert upload(client, teacher, physics).status_code == 201
+    assert (
+        client.put(
+            bob_assignment,
+            headers=teacher,
+            json={
+                "all_materials": False,
+                "document_ids": [own.json()["id"]],
+            },
+        ).status_code
+        == 422
+    )
+    failed = upload_study_note(client, ada, physics, name="broken.pdf", content=b"%PDF-1.4\nbroken")
+    assert failed.status_code == 201
+    key = failed.json()["id"]
+    process(key)
+    retry = client.post(f"/api/community/{key}/retry", headers=ada)
+    assert retry.status_code == 200 and retry.json()["version"] == 2
+    assert client.post(f"/api/community/{key}/retry", headers=bob).status_code == 404
+
+
+def test_quick_answer_respects_chapter_scope(workspace):
+    client = TestClient(workspace)
+    teacher = admin(client)
+    student_id, learner = student(client)
+    physics = subject(client, teacher)
+    chapter = client.post(
+        f"/api/admin/subjects/{physics}/chapters", headers=teacher, json={"name": "Mechanics"}
+    ).json()["id"]
+    another = client.post(
+        f"/api/admin/subjects/{physics}/chapters", headers=teacher, json={"name": "Astronomy"}
+    ).json()["id"]
+    doc = upload(client, teacher, physics, chapter_id=chapter).json()["id"]
+    process(doc)
+    assign(client, teacher, student_id, physics)
+    question = "What is Newton's second law for force and acceleration?"
+    good = ask(
+        client, learner, thread(client, learner, physics, chapter_id=chapter), question, "source"
+    )
+    assert good["message"]["citations"][0]["document_id"] == doc
+    bad = ask(
+        client, learner, thread(client, learner, physics, chapter_id=another), question, "source"
+    )
+    assert bad["message"]["insufficient"] and not bad["message"]["citations"]

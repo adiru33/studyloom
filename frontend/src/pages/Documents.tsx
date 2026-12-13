@@ -52,15 +52,17 @@ export function Documents() {
       <div className="panel table-wrap"><table>
         <thead><tr><th>Document</th><th>Curriculum</th><th>Status</th><th>Added</th><th><span className="sr-only">Actions</span></th></tr></thead>
         <tbody>{docs.data.map(doc => <tr key={doc.id}>
-          <td><div className="table-name"><FileIcon kind={doc.file_type} /><span><strong>{doc.title}</strong><small>{doc.file_type.toUpperCase()}{doc.details.chunks ? ` · ${doc.details.chunks} passages` : ''}</small></span></div></td>
+          <td><div className="table-name"><FileIcon kind={doc.file_type} /><span><strong>{doc.title}</strong><small>{doc.student_note ? 'Shared student note · ' : ''}{doc.file_type.toUpperCase()}{doc.details.chunks ? ` · ${doc.details.chunks} passages` : ''}</small></span></div></td>
           <td>{title(doc)}</td>
           <td><span className={`status status-${doc.status}`}>{doc.status}</span>{doc.error && <small className="table-error">{doc.error}</small>}</td>
           <td>{formatDate(doc.created_at)}</td>
           <td><div className="table-actions">
             <button className="icon-button" aria-label={`Download ${doc.title}`} title="Download original" onClick={() => { setProblem(null); void download(doc.id, doc.filename).catch(setProblem) }}><Download size={17} /></button>
+            {!doc.student_note && <>
             <button className="icon-button" aria-label={`Organize ${doc.title}`} title="Organize document" onClick={() => setSelection({ doc, action: 'edit' })}><Pencil size={16} /></button>
             <button className="icon-button" aria-label={`Replace ${doc.title}`} title="Replace file" onClick={() => setSelection({ doc, action: 'replace' })}><Upload size={17} /></button>
             <button className="icon-button" aria-label={`Reprocess ${doc.title}`} title="Reprocess" disabled={doc.status === 'queued' || doc.status === 'processing' || reprocess.isPending} onClick={() => reprocess.mutate(doc)}><RotateCcw size={16} /></button>
+            </>}
             <button className="icon-button" aria-label={`Processing history for ${doc.title}`} title="Processing history" onClick={() => setSelection({ doc, action: 'jobs' })}><History size={17} /></button>
             <button className="icon-button destructive-icon" aria-label={`Delete ${doc.title}`} title="Delete document" onClick={() => setSelection({ doc, action: 'delete' })}><Trash2 size={17} /></button>
           </div></td>
